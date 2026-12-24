@@ -17,27 +17,27 @@ linux/build-sdk.sh ../rexglue-sdk
 linux/build-game.sh --game-folder "/path/to/extracted/game" \
   --sdk-prefix ../rexglue-sdk/out/install/linux-amd64
 
-# 3. Settings
-cp pc/fifawc14.linux.example.toml pc/out/build/linux-amd64-relwithdebinfo/fifawc14.toml
-# edit game_data_root in that file (folder with default.xex, or an .iso)
+# 3. Launcher (same screens as Windows)
+linux/build-launcher.sh ../rexglue-sdk
 
 # 4. Run, or make a portable folder for the Deck
-./pc/out/build/linux-amd64-relwithdebinfo/fifawc14
-linux/package.sh          # -> out/linux/fifawc14
+./pc/out/build/linux-amd64-relwithdebinfo/fifawc14   # opens Launcher if no game data
+linux/package.sh          # -> out/linux/fifawc14 (game + Launcher)
 ```
 
-Copy `out/linux/fifawc14` to the Deck and add `fifawc14` as a non-Steam game.
-The package includes `portable.txt`, so settings, logs, the shader cache and
-saves stay in that folder. Without it, they live in
+Copy `out/linux/fifawc14` to the Deck and add `fifawc14` (or `Launcher`) as a
+non-Steam game. The package includes `portable.txt`, so settings, logs, the
+shader cache and saves stay in that folder. Without it, they live in
 `~/.local/share/2014 FIFA World Cup Brazil` (`$XDG_DATA_HOME` if set).
 
 Notes:
 
+- The launcher is built from the same `launcher/src/ui.cpp` and `setup.cpp`
+  as Windows, drawn with SDL3 + OpenGL3 instead of Win32 + Direct3D 11.
 - `readback_resolve = "full"` is required for correct Vulkan rendering; the
   Windows GPU-copy hooks in `pc/fixes/gpu_memcpy.cpp` are D3D12-only.
-- There is no Linux launcher; errors are written to `fifawc14.log` and stderr.
 - Hold **Back + Start** (**Create + Options** on a PlayStation pad) for two
   seconds to quit, or press Alt+F4.
-- `.github/workflows/linux.yml` builds the patched SDK inside Ubuntu 22.04 and
-  runs `linux/ci_smoke_test.sh`, which compiles and links the Linux app and
-  fixes against synthetic generated stubs. No game files are used in CI.
+- `.github/workflows/linux.yml` builds the patched SDK inside Ubuntu 22.04,
+  runs `linux/ci_smoke_test.sh`, and builds the launcher. No game files are
+  used in CI.

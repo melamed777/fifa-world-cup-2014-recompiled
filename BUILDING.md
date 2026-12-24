@@ -88,23 +88,25 @@ zip and the installer.
 ## Linux / Steam Deck
 
 The Linux build uses the SDK's Vulkan backend (`gpu_plugin = "xenos"`). There
-is no native Linux launcher or installer yet; the game reads its settings from
-`fifawc14.toml` and runs directly. Build on Ubuntu 22.04 (or the CI container)
-so the SDK and game keep a glibc 2.35 floor; binaries built on a newer
-distribution may not start on older SteamOS releases.
+is no Linux installer; the launcher and game are built from source and read
+`fifawc14.toml`. Build on Ubuntu 22.04 (or the CI container) so the SDK, game
+and launcher keep a glibc 2.35 floor; binaries built on a newer distribution
+may not start on older SteamOS releases.
 
 ### Tools
 
-Clang 20, CMake 3.25+, Ninja, Python 3, and the SDK's Linux dependencies
-(Vulkan headers/tools, X11/XCB, Wayland, xkbcommon, libdecor, ALSA, PulseAudio,
-PipeWire). On Ubuntu 22.04 the same recipe as the SDK's Linux CI works:
+Clang 20, CMake 3.25+, Ninja, Python 3, OpenSSL, libpng, OpenGL, and the SDK's
+Linux dependencies (Vulkan headers/tools, X11/XCB, Wayland, xkbcommon,
+libdecor, ALSA, PulseAudio, PipeWire). On Ubuntu 22.04 the same recipe as the
+SDK's Linux CI works:
 
 ```
 apt-get install -y software-properties-common lsb-release cmake ninja-build \
   build-essential g++-13 pkg-config git curl wget unzip zip autoconf python3-venv \
   libgtk-3-dev libx11-xcb-dev libxss-dev vulkan-sdk \
   libwayland-dev libwayland-bin wayland-protocols libxkbcommon-dev libdecor-0-dev \
-  libasound2-dev libpulse-dev libpipewire-0.3-dev
+  libasound2-dev libpulse-dev libpipewire-0.3-dev \
+  libgl1-mesa-dev libpng-dev libssl-dev
 # and clang-20 / lld-20 from https://apt.llvm.org/llvm.sh
 ```
 
@@ -151,11 +153,28 @@ cmake --preset linux-amd64-relwithdebinfo \
 cmake --build --preset linux-amd64-relwithdebinfo
 ```
 
-### 3. Settings and running
+### 3. The launcher
 
-Copy `pc/fifawc14.linux.example.toml` next to `fifawc14` as `fifawc14.toml`
-(or into `~/.local/share/2014 FIFA World Cup Brazil/fifawc14.toml`) and set
-`game_data_root` to your extracted folder or to an `.iso` of the game.
+The Windows launcher is `launcher/` (Win32 + Direct3D 11). Linux builds the
+same screens, layout, art and controls with SDL3 + OpenGL3 + Dear ImGui:
+
+```
+linux/build-launcher.sh ../rexglue-sdk
+```
+
+The output is `launcher/out/linux/Launcher`. Build it after the SDK (the
+launcher needs the SDK checkout for Dear ImGui, SDL3, FFmpeg and libmspack, but
+doesn't link the game runtime). `linux/package.sh` copies it into the portable
+Linux folder; when `fifawc14` is started without a usable `game_data_root`, it
+opens `Launcher` next to it, exactly as on Windows.
+
+### 4. Settings and running
+
+The launcher creates `fifawc14.toml` with the Linux defaults and asks for your
+copy of the game (folder or `.iso`). You can also copy
+`pc/fifawc14.linux.example.toml` next to `fifawc14` as `fifawc14.toml` (or into
+`~/.local/share/2014 FIFA World Cup Brazil/fifawc14.toml`) and set
+`game_data_root` yourself.
 
 The Linux example sets the same game fixes as Windows, with these differences:
 
@@ -178,13 +197,16 @@ Run it from its folder:
 ./pc/out/build/linux-amd64-relwithdebinfo/fifawc14
 ```
 
-To make a self-contained folder for a Steam Deck or another Linux machine:
+With the launcher built, put `Launcher` next to `fifawc14`; starting `fifawc14`
+without game data then opens the launcher. To make a self-contained folder for
+a Steam Deck or another Linux machine:
 
 ```
 linux/package.sh
 ```
 
-This copies the executable, staged libraries and `playstation_buttons.bin` to
+This copies the executable, launcher, staged libraries and
+`playstation_buttons.bin` to
 `out/linux/fifawc14/`, adds `portable.txt` (saves go in `saves/` beside the
 game) and writes `fifawc14.toml` from the example if one isn't there yet. Copy
 the folder to the Deck and add `fifawc14` as a non-Steam game. Without
@@ -195,12 +217,15 @@ data folder.
 
 Notes:
 
-- There is no Linux launcher, so the game doesn't show a GUI error dialog on
-  Linux; errors go to `fifawc14.log` and stderr.
+- The Linux launcher is the same ImGui UI as Windows (setup screen, Home,
+  Settings, Controls, About, update popup); errors that have no menu message go
+  to `launcher.log` / `fifawc14.log` and stderr.
+- The launcher's Windows installer-based update path is disabled on Linux
+  (source builds are updated by rebuilding); the update popup stays hidden.
 - The SDL3 build supports controllers through SDL's gamepad layer (including
   the Steam Deck controls and PlayStation pads, which switch the on-screen
   button icons to PlayStation).
 - `.github/workflows/linux.yml` builds the patched SDK in an Ubuntu 22.04
-  container and runs `linux/ci_smoke_test.sh`, which compiles and links the
-  Linux app and fixes with synthetic generated stubs (no game files are needed
-  in CI). A real build and run still needs your own game copy.
+  container, runs `linux/ci_smoke_test.sh` (compiles and links the Linux app and
+  fixes with synthetic generated stubs) and builds the Linux launcher. No game
+  files are needed in CI; a real build and run still needs your own game copy.

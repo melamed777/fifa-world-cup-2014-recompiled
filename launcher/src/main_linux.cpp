@@ -349,6 +349,7 @@ int SdlKeyToVk(SDL_Keycode key) {
     case SDLK_KP_MINUS: return VK_SUBTRACT;
     case SDLK_KP_PERIOD: return VK_DECIMAL;
     case SDLK_KP_DIVIDE: return VK_DIVIDE;
+    case SDLK_KP_ENTER: return VK_RETURN;
     case SDLK_F1: return VK_F1;
     case SDLK_F2: return VK_F2;
     case SDLK_F3: return VK_F3;

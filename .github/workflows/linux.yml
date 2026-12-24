@@ -55,7 +55,7 @@ jobs:
             libgtk-3-dev libx11-xcb-dev libxss-dev vulkan-sdk \
             libwayland-dev libwayland-bin wayland-protocols libxkbcommon-dev libdecor-0-dev \
             libasound2-dev libpulse-dev libpipewire-0.3-dev \
-            libgl1-mesa-dev libpng-dev libssl-dev
+            libgl1-mesa-dev libgl1-mesa-dri libpng-dev libssl-dev xvfb fonts-dejavu-core
 
       - name: Set up sccache
         uses: hendrikmuhs/ccache-action@v1.2.22
@@ -79,3 +79,6 @@ jobs:
           CXX: clang++-20
           CMAKE_ARGS: -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
         run: linux/build-launcher.sh "$RUNNER_TEMP/rexglue-sdk"
+
+      - name: Launcher render smoke test
+        run: linux/launcher_smoke_test.sh
