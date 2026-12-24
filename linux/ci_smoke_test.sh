@@ -67,9 +67,7 @@ EOF
 {
   cat <<'EOF'
 // Synthetic stub definitions for the compile/link smoke test (no game code).
-#include <rex/image_info.h>
-#include <rex/ppc.h>
-#include <rex/ppc/func.h>
+#include "fifawc14_init.h"
 
 const rex::PPCImageInfo PPCImageConfig = {
     .code_base = 0,
@@ -99,7 +97,6 @@ EOF
 BUILD_DIR="$STAGE/build"
 cmake -S "$STAGE/pc" -B "$BUILD_DIR" -G Ninja \
   -DCMAKE_BUILD_TYPE=RelWithDebInfo \
-  -DCMAKE_C_COMPILER="${CC:-clang-20}" \
   -DCMAKE_CXX_COMPILER="${CXX:-clang++-20}" \
   -Drexglue_DIR="$REXGLUE_DIR"
 cmake --build "$BUILD_DIR" --parallel
