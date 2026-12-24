@@ -128,6 +128,7 @@ else()
   set(CMAKE_POSITION_INDEPENDENT_CODE ON)
   find_package(OpenGL REQUIRED)
   find_package(PNG REQUIRED)
+  find_package(OpenSSL REQUIRED)
   find_package(Threads REQUIRED)
 
   # SDL3 static, with the subsystems the launcher uses. Built here because the
@@ -223,6 +224,6 @@ else()
   target_compile_definitions(Launcher PRIVATE IMGUI_DISABLE_OBSOLETE_FUNCTIONS)
   set_source_files_properties(src/about.cpp PROPERTIES COMPILE_DEFINITIONS
     "LAUNCHER_VERSION=\"${LAUNCHER_VERSION}\";LAUNCHER_COMMIT=\"${LAUNCHER_COMMIT}\";LAUNCHER_DATE=\"${LAUNCHER_DATE}\"")
-  target_link_libraries(Launcher PRIVATE SDL3::SDL3 OpenGL::GL PNG::PNG Threads::Threads
-                                         ${AVCODEC_LIB} ${AVUTIL_LIB} m dl)
+  target_link_libraries(Launcher PRIVATE SDL3::SDL3 OpenGL::GL PNG::PNG OpenSSL::Crypto
+                                         Threads::Threads ${AVCODEC_LIB} ${AVUTIL_LIB} m dl)
 endif()
