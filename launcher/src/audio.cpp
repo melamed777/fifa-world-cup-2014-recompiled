@@ -329,7 +329,11 @@ std::string Lower(std::string text) {
   return text;
 }
 
+}  // namespace
+
 #ifdef _WIN32
+namespace {
+
 WAVEFORMATEX Format(const Pcm& pcm) {
   WAVEFORMATEX format = {};
   format.wFormatTag = WAVE_FORMAT_PCM;

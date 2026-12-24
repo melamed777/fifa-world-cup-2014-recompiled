@@ -62,7 +62,7 @@ constexpr const char* kAppName = "2014 FIFA World Cup Brazil: Recompiled";
 
 SDL_Window* g_window = nullptr;
 SDL_GLContext g_gl_context = nullptr;
-launcher::TextureDevice g_texture_device;
+TextureDevice g_texture_device;
 launcher::Ui* g_ui = nullptr;
 launcher::Setup* g_setup = nullptr;
 launcher::Audio* g_audio = nullptr;
@@ -454,7 +454,8 @@ bool WritePng(const fs::path& png, int width, int height, const std::vector<uint
                PNG_COLOR_TYPE_RGBA, PNG_INTERLACE_NONE, PNG_COMPRESSION_TYPE_DEFAULT,
                PNG_FILTER_TYPE_DEFAULT);
   png_write_info(png_ptr, info_ptr);
-  std::vector<png_bytep> rows(size_t(height));
+  std::vector<png_bytep> rows;
+  rows.resize(size_t(height));
   for (int y = 0; y < height; ++y) {
     rows[size_t(y)] = const_cast<png_bytep>(&rgba[size_t(y) * width * 4]);
   }
@@ -502,7 +503,7 @@ bool InitializeWindow(bool hidden, int width, int height, int x, int y) {
 
 bool Screenshot(const std::function<void(float, float, float)>& frame_ui, const fs::path& png) {
   int width = 0, height = 0;
-  SDL_GL_GetDrawableSize(g_window, &width, &height);
+  SDL_GetWindowSizeInPixels(g_window, &width, &height);
   if (width <= 0 || height <= 0) return false;
   ImGui::GetIO().DisplaySize = ImVec2(float(width), float(height));
   for (int i = 0; i < 30; ++i) {
@@ -857,18 +858,18 @@ int main(int argc, char** argv) {
           constexpr auto kKeys = launcher::InputDevice::kKeyboard;
           switch (event.key.key) {
             case SDLK_UP:
-            case SDLK_w: SendCommand(launcher::Command::kUp, kKeys); break;
+            case SDLK_W: SendCommand(launcher::Command::kUp, kKeys); break;
             case SDLK_DOWN:
-            case SDLK_s: SendCommand(launcher::Command::kDown, kKeys); break;
+            case SDLK_S: SendCommand(launcher::Command::kDown, kKeys); break;
             case SDLK_LEFT:
-            case SDLK_a: SendCommand(launcher::Command::kLeft, kKeys); break;
+            case SDLK_A: SendCommand(launcher::Command::kLeft, kKeys); break;
             case SDLK_RIGHT:
-            case SDLK_d: SendCommand(launcher::Command::kRight, kKeys); break;
+            case SDLK_D: SendCommand(launcher::Command::kRight, kKeys); break;
             case SDLK_RETURN:
             case SDLK_SPACE: SendCommand(launcher::Command::kAccept, kKeys); break;
             case SDLK_ESCAPE:
             case SDLK_BACKSPACE: SendCommand(launcher::Command::kBack, kKeys); break;
-            case SDLK_n:
+            case SDLK_N:
               if (g_ui) g_ui->SkipSong();
               break;
             default: break;
@@ -922,7 +923,7 @@ int main(int argc, char** argv) {
     ImGui_ImplSDL3_NewFrame();
     ImGui::NewFrame();
     int drawable_w = 0, drawable_h = 0;
-    SDL_GL_GetDrawableSize(g_window, &drawable_w, &drawable_h);
+    SDL_GetWindowSizeInPixels(g_window, &drawable_w, &drawable_h);
     int window_w = 0, window_h = 0;
     SDL_GetWindowSize(g_window, &window_w, &window_h);
     if (g_setup) {
