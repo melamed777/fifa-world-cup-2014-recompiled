@@ -12,6 +12,10 @@ nxeart
 # Recompiled C++ is derived from the game binary: private, regenerate locally.
 **/generated/
 
+# Local build settings (game path is personal).
+pc/fifawc14.toml
+pc/fifawc14_manifest.local.toml
+
 # Working notes stay private (the public build steps are in BUILDING.md).
 NOTES.md
 

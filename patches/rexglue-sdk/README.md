@@ -26,6 +26,22 @@ cmake --build out/build/win-amd64 --config Release --target install
 Install both configurations: the game's build runs code generation with the
 installed Release `rexglue.exe`, and links the RelWithDebInfo runtime.
 
+On Linux / SteamOS (including the Steam Deck build), the same patches apply to
+a clean `bd833a2` checkout. [`linux/build-sdk.sh`](../../linux/build-sdk.sh)
+clones the SDK, initializes the submodules, applies all patches and installs
+both configurations for the SDK's `linux-amd64` preset:
+
+```
+linux/build-sdk.sh ../rexglue-sdk
+```
+
+It installs Release (`librexruntime.so`, `librexgpu-xenos.so`) and
+RelWithDebInfo (`librexruntimerd.so`, `librexgpu-xenosrd.so`) into the same
+prefix, along with the Release code generator `bin/rexglue`. The patches that
+only optimize the D3D12 backend (GPU-side copies, waitable swap chain, present
+stall recovery, etc.) are compiled out on Linux; the Vulkan backend uses the
+shared `readback_resolve = "full"` mode for resolve readback.
+
 The GPU plugin and runtime DLLs are only copied next to the game when the exe
 relinks, so after an SDK-only rebuild copy `rexgpu-xenos*.dll` and
 `rexruntime*.dll` from `out/install/win-amd64/bin/` over, and rebuild the game:

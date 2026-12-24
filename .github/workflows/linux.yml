@@ -1,0 +1,73 @@
+name: Linux build (smoke)
+
+on:
+  push:
+    branches: [linux-steam-deck]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux-amd64-smoke:
+    # Build inside 22.04 so the SDK/game glibc floor stays at 2.35 (older
+    # SteamOS releases are below 24.04's 2.38).
+    runs-on: ubuntu-latest
+    container: ubuntu:22.04
+    env:
+      DEBIAN_FRONTEND: noninteractive
+    steps:
+      # The container starts bare, and checkout needs git before it can clone.
+      - name: Bootstrap container
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            ca-certificates curl wget gnupg git git-lfs
+          git config --global --add safe.directory '*'
+
+      - uses: actions/checkout@v6
+
+      - name: Install clang 20
+        run: |
+          apt-get install -y --no-install-recommends software-properties-common lsb-release
+          wget -qO llvm.sh https://apt.llvm.org/llvm.sh
+          chmod +x llvm.sh
+          ./llvm.sh 20
+          apt-get install -y clang-20 lld-20
+          update-alternatives --install /usr/bin/clang clang /usr/bin/clang-20 200
+          update-alternatives --install /usr/bin/clang++ clang++ /usr/bin/clang++-20 200
+
+      - name: Install build dependencies
+        run: |
+          wget -qO- https://packages.lunarg.com/lunarg-signing-key-pub.asc | tee /etc/apt/trusted.gpg.d/lunarg.asc
+          wget -qO /etc/apt/sources.list.d/lunarg-vulkan-jammy.list http://packages.lunarg.com/vulkan/lunarg-vulkan-jammy.list
+          # jammy's libstdc++ 11 has no <format>, and its cmake is 3.22 against a 3.25 minimum
+          add-apt-repository -y ppa:ubuntu-toolchain-r/test
+          wget -qO- https://apt.kitware.com/keys/kitware-archive-latest.asc | gpg --dearmor -o /usr/share/keyrings/kitware.gpg
+          echo "deb [signed-by=/usr/share/keyrings/kitware.gpg] https://apt.kitware.com/ubuntu/ jammy main" > /etc/apt/sources.list.d/kitware.list
+          apt-get update
+          apt-get install -y cmake ninja-build build-essential g++-13 pkg-config \
+            libgtk-3-dev libx11-xcb-dev libxss-dev vulkan-sdk \
+            libwayland-dev libwayland-bin wayland-protocols libxkbcommon-dev libdecor-0-dev \
+            libasound2-dev libpulse-dev libpipewire-0.3-dev
+
+      - name: Set up sccache
+        uses: hendrikmuhs/ccache-action@v1.2.22
+        with:
+          variant: sccache
+          key: linux-amd64-sdk
+
+      - name: Build patched ReXGlue SDK
+        env:
+          CC: clang-20
+          CXX: clang++-20
+          CMAKE_ARGS: -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
+        run: linux/build-sdk.sh "$RUNNER_TEMP/rexglue-sdk"
+
+      - name: Smoke-build the game app
+        run: linux/ci_smoke_test.sh "$RUNNER_TEMP/rexglue-sdk/out/install/linux-amd64"

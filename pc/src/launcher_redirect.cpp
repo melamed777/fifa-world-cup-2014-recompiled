@@ -31,5 +31,11 @@ void OpenLauncherIfNoGame(const std::filesystem::path& game_data_root) {
   ShellExecuteW(nullptr, L"open", launcher.c_str(), nullptr, launcher.parent_path().c_str(),
                 SW_SHOWNORMAL);
   ExitProcess(0);
+#else
+  // There is no separate launcher on Linux: explain how to point the game at
+  // the player's own copy (folder with default.xex, or an .iso).
+  REXLOG_ERROR(
+      "No game data at game_data_root (from fifawc14.toml or the command line). Set "
+      "game_data_root to a folder containing default.xex, or to an .iso of the game.");
 #endif
 }

@@ -7,8 +7,26 @@
 
 #include "system_report.h"
 
+#ifdef _WIN32
 #include <windows.h>
 #include <intrin.h>
+#else
+#include <SDL3/SDL.h>
+
+#include <algorithm>
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <set>
+#include <sstream>
+#include <string>
+#include <string_view>
+#include <thread>
+#include <vector>
+#if defined(__linux__) && (defined(__x86_64__) || defined(__i386__))
+#include <cpuid.h>
+#endif
+#endif
 
 #include <algorithm>
 #include <cstdint>
@@ -32,6 +50,7 @@ constexpr const char* kKeySettings[] = {
     "anisotropic_override",
 };
 
+#ifdef _WIN32
 std::string ProcessorName() {
   int regs[4] = {};
   __cpuid(regs, 0x80000000);
@@ -150,6 +169,158 @@ std::string PowerState() {
   }
   return text.empty() ? "unknown" : text;
 }
+#else
+std::string Trim(std::string_view value) {
+  size_t first = value.find_first_not_of(" \t\r\n");
+  if (first == std::string_view::npos) return {};
+  size_t last = value.find_last_not_of(" \t\r\n");
+  return std::string(value.substr(first, last - first + 1));
+}
+
+std::string ReadFirstLine(const std::filesystem::path& path) {
+  std::ifstream in(path);
+  std::string line;
+  if (!std::getline(in, line)) return {};
+  return Trim(line);
+}
+
+std::string ProcessorName() {
+  std::ifstream in("/proc/cpuinfo");
+  std::string line;
+  while (std::getline(in, line)) {
+    size_t colon = line.find(':');
+    if (colon == std::string::npos) continue;
+    std::string key = Trim(std::string_view(line).substr(0, colon));
+    if (key == "model name" || key == "Processor" || key == "Hardware") {
+      std::string value = Trim(std::string_view(line).substr(colon + 1));
+      if (!value.empty()) return value;
+    }
+  }
+#if defined(__linux__) && (defined(__x86_64__) || defined(__i386__))
+  unsigned regs[4] = {};
+  if (__get_cpuid(0x80000000, &regs[0], &regs[1], &regs[2], &regs[3]) &&
+      regs[0] >= 0x80000004) {
+    char name[49] = {};
+    for (unsigned i = 0; i < 3; ++i) {
+      __get_cpuid(0x80000002u + i, &regs[0], &regs[1], &regs[2], &regs[3]);
+      std::memcpy(name + i * 16, regs, 16);
+    }
+    return Trim(name);
+  }
+#endif
+  return "unknown";
+}
+
+uint32_t PhysicalCores() {
+  std::ifstream in("/proc/cpuinfo");
+  if (!in) return std::thread::hardware_concurrency();
+  std::set<std::string> cores;
+  int logical = 0;
+  std::string physical, core;
+  auto flush = [&] {
+    if (!physical.empty() && !core.empty()) cores.insert(physical + ":" + core);
+    physical.clear();
+    core.clear();
+  };
+  std::string line;
+  while (std::getline(in, line)) {
+    if (line.empty()) {
+      flush();
+      continue;
+    }
+    size_t colon = line.find(':');
+    if (colon == std::string::npos) continue;
+    std::string key = Trim(std::string_view(line).substr(0, colon));
+    std::string value = Trim(std::string_view(line).substr(colon + 1));
+    if (key == "processor") {
+      ++logical;
+    } else if (key == "physical id") {
+      physical = value;
+    } else if (key == "core id") {
+      core = value;
+    }
+  }
+  flush();
+  if (!cores.empty()) return static_cast<uint32_t>(cores.size());
+  if (logical > 0) return static_cast<uint32_t>(logical);
+  return std::thread::hardware_concurrency();
+}
+
+std::string PowerState() {
+  std::string text;
+  bool has_battery = false;
+  std::error_code ec;
+  for (std::filesystem::directory_iterator it("/sys/class/power_supply", ec), end;
+       !ec && it != end; it.increment(ec)) {
+    const std::filesystem::path& dir = it->path();
+    std::string type = ReadFirstLine(dir / "type");
+    if (type == "Battery") {
+      std::string present = ReadFirstLine(dir / "present");
+      if (present == "0") continue;
+      has_battery = true;
+      std::string status = ReadFirstLine(dir / "status");
+      std::string capacity = ReadFirstLine(dir / "capacity");
+      if (status == "Charging" || status == "Full") {
+        text = "plugged in";
+      } else if (status == "Discharging") {
+        text = "on battery";
+      } else if (!status.empty()) {
+        text = status;
+      }
+      if (!capacity.empty()) {
+        text += fmt::format(" {}%", capacity);
+      }
+      if (status == "Discharging") {
+        std::string power_save = ReadFirstLine(dir / "power_save");
+        if (power_save == "1") text += ", power save on";
+      }
+      break;
+    }
+  }
+  if (!has_battery) {
+    // Desktop or a handheld where the battery is exposed differently: still
+    // report the AC adapter state if sysfs has one.
+    bool online = false;
+    bool found_mains = false;
+    for (std::filesystem::directory_iterator it("/sys/class/power_supply", ec), end;
+         !ec && it != end; it.increment(ec)) {
+      if (ReadFirstLine(it->path() / "type") == "Mains") {
+        found_mains = true;
+        if (ReadFirstLine(it->path() / "online") == "1") online = true;
+      }
+    }
+    if (found_mains) {
+      text = online ? "plugged in" : "on battery";
+    } else {
+      text = "no battery";
+    }
+  }
+  std::string profile = ReadFirstLine("/sys/firmware/acpi/platform_profile");
+  if (!profile.empty()) {
+    text += fmt::format("{}platform profile {}", text.empty() ? "" : ", ", profile);
+  }
+  std::string governor = ReadFirstLine("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor");
+  if (!governor.empty()) {
+    text += fmt::format("{}governor {}", text.empty() ? "" : ", ", governor);
+  }
+  return text.empty() ? "unknown" : text;
+}
+
+uint64_t MemoryKb(const char* key) {
+  std::ifstream in("/proc/meminfo");
+  std::string line;
+  while (std::getline(in, line)) {
+    if (line.compare(0, std::strlen(key), key) != 0) continue;
+    size_t colon = line.find(':');
+    if (colon == std::string::npos) return 0;
+    std::istringstream value(line.substr(colon + 1));
+    uint64_t kb = 0;
+    value >> kb;
+    return kb;
+  }
+  return 0;
+}
+#endif
 
 bool HoldsPath(std::string_view value) {
   return value.find('/') != std::string_view::npos || value.find('\\') != std::string_view::npos;
@@ -183,6 +354,7 @@ std::string Settings() {
 
 void LogSystemReport(const std::filesystem::path& game_data_root) {
   REXLOG_INFO("2014 FIFA World Cup Brazil: Recompiled {}", GAME_VERSION);
+#ifdef _WIN32
   SYSTEM_INFO system = {};
   GetNativeSystemInfo(&system);
   REXLOG_INFO("processor: {}, {} cores, {} threads", ProcessorName(), PhysicalCores(),
@@ -192,6 +364,21 @@ void LogSystemReport(const std::filesystem::path& game_data_root) {
     REXLOG_INFO("memory: {} MB, {} MB free", memory.ullTotalPhys >> 20, memory.ullAvailPhys >> 20);
   }
   REXLOG_INFO("screen: {}x{}", GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
+#else
+  REXLOG_INFO("processor: {}, {} cores, {} threads", ProcessorName(), PhysicalCores(),
+              std::thread::hardware_concurrency());
+  uint64_t total_kb = MemoryKb("MemTotal");
+  uint64_t available_kb = MemoryKb("MemAvailable");
+  if (total_kb) {
+    REXLOG_INFO("memory: {} MB, {} MB free", total_kb >> 10, available_kb >> 10);
+  }
+  int screen_w = 0, screen_h = 0;
+  if (const SDL_DisplayMode* mode = SDL_GetDesktopDisplayMode(SDL_GetPrimaryDisplay())) {
+    screen_w = mode->w;
+    screen_h = mode->h;
+  }
+  REXLOG_INFO("screen: {}x{}", screen_w, screen_h);
+#endif
   REXLOG_INFO("power: {}", PowerState());
   std::error_code ec;
   REXLOG_INFO("game data: {}",

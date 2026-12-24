@@ -13,9 +13,10 @@
   <a href="https://github.com/HossEz/fifa-world-cup-2014-recompiled/stargazers"><img src="https://img.shields.io/github/stars/HossEz/fifa-world-cup-2014-recompiled?style=flat-square&color=f1c40f&label=Stars" alt="GitHub stars"></a>
   <a href="https://github.com/HossEz/fifa-world-cup-2014-recompiled/releases/latest"><img src="https://img.shields.io/github/v/release/HossEz/fifa-world-cup-2014-recompiled?style=flat-square&color=0078d4&label=Version" alt="Latest version"></a>
   <a href="#requirements"><img src="https://img.shields.io/badge/Platform-Windows%2010%2F11-0078d4?style=flat-square" alt="Platform: Windows 10/11"></a>
+  <a href="#requirements"><img src="https://img.shields.io/badge/Platform-Linux%20%2F%20SteamOS-1f9d55?style=flat-square" alt="Platform: Linux / SteamOS"></a>
 </p>
 
-An *unofficial* PC port of the Xbox 360 game **2014 FIFA World Cup Brazil**, by ***hosse***. The game's code was statically recompiled into C++ using [ReXGlue](https://github.com/rexglue/rexglue-sdk) and compiled for Windows, allowing it to run natively.
+An *unofficial* PC port of the Xbox 360 game **2014 FIFA World Cup Brazil**, by ***hosse***. The game's code was statically recompiled into C++ using [ReXGlue](https://github.com/rexglue/rexglue-sdk) and compiled natively for Windows (Direct3D 12) and Linux / SteamOS (Vulkan, including the Steam Deck).
 
 The only official download is this page's [Releases](https://github.com/HossEz/fifa-world-cup-2014-recompiled/releases).
 
@@ -28,6 +29,10 @@ The only official download is this page's [Releases](https://github.com/HossEz/f
 <sub>Launcher preview · 2014 FIFA World Cup Brazil: Recompiled</sub>
 
 ## Playing
+
+The installer and portable zip are Windows releases. For Linux / Steam Deck,
+build the native Vulkan app from source with your own game copy; see
+[Building from source](#building-from-source) and [`BUILDING.md`](BUILDING.md#linux--steam-deck).
 
 1. Download `fifa-world-cup-2014-recompiled-<version>-setup.exe` from the
    [Releases page](https://github.com/HossEz/fifa-world-cup-2014-recompiled/releases)
@@ -69,7 +74,8 @@ graphics run it poorly, especially Intel's (see [Known issues](#known-issues)).
 | Requirement | Details |
 |---|---|
 | Windows | 10 or 11, 64-bit |
-| Graphics | Direct3D 12, with up-to-date drivers |
+| Linux / SteamOS | SteamOS 3 (Steam Deck) or a 64-bit Linux distribution with Vulkan; glibc 2.35 or newer |
+| Graphics | Direct3D 12 (Windows) or Vulkan (Linux), with up-to-date drivers |
 | Processor | A modern 64-bit processor with SSE4.2 |
 | The game | Your own copy of *2014 FIFA World Cup Brazil* for Xbox 360, as an `.iso` or a folder with `default.xex` |
 
@@ -77,11 +83,15 @@ graphics run it poorly, especially Intel's (see [Known issues](#known-issues)).
 
 | Item | Location |
 |---|---|
-| The program | `C:\Program Files\2014 FIFA World Cup Brazil Recompiled` |
-| Saves, settings, logs, shader cache | `Documents\2014 FIFA World Cup Brazil` (the portable version keeps it all in its own folder) |
+| The program (Windows) | `C:\Program Files\2014 FIFA World Cup Brazil Recompiled` |
+| Saves, settings, logs, shader cache (Windows) | `Documents\2014 FIFA World Cup Brazil` (the portable version keeps it all in its own folder) |
+| The program (Linux) | The folder you build or package with `linux/package.sh` |
+| Saves, settings, logs, shader cache (Linux) | `~/.local/share/2014 FIFA World Cup Brazil` (`$XDG_DATA_HOME` if set), or `saves/` next to the executable with `portable.txt` |
 
 Problems go in the [Issues](https://github.com/HossEz/fifa-world-cup-2014-recompiled/issues).
-Include `fifawc14.log` (Settings → Data → Logs opens its folder). It lists your hardware and settings, with no user name or folder paths.
+Include `fifawc14.log` (on Windows, Settings → Data → Logs opens its folder; on
+Linux it's in the data folder next to `fifawc14.toml`). It lists your hardware
+and settings, with no user name or folder paths.
 
 ### Known issues
 
@@ -94,13 +104,16 @@ Building needs your own copy of the game too, because the code generator reads i
 `default.xex`.
 
 The steps (SDK, game, launcher, a release) are in [`BUILDING.md`](BUILDING.md).
+For Linux / Steam Deck, `linux/build-sdk.sh`, `linux/build-game.sh` and
+`linux/package.sh` automate the SDK, game and portable-folder steps.
 
 ## Repository
 
 | Folder | What it is |
 |---|---|
-| [`pc/`](pc/) | The game's Windows app (`src/`) and the game fixes (`fixes/`, for start-up races, GPU readback hooks and frame pacing). |
-| [`launcher/`](launcher/) | The launcher, which finds and checks the game and has the menu, settings and updates (native, Direct3D 11 + Dear ImGui). |
+| [`pc/`](pc/) | The game app (`src/`) for Windows and Linux, and the game fixes (`fixes/`, for start-up races, GPU readback hooks and frame pacing). |
+| [`launcher/`](launcher/) | The Windows launcher, which finds and checks the game and has the menu, settings and updates (native, Direct3D 11 + Dear ImGui). |
+| [`linux/`](linux/) | Linux / Steam Deck helpers: SDK build, game build, packaging and the CI smoke test. |
 | [`installer/`](installer/) | Packaging of the release folder, the portable zip, the installer and the checksums ([how a release is made](installer/README.md)). |
 | [`patches/rexglue-sdk/`](patches/rexglue-sdk/) | Changes to the ReXGlue SDK, applied on top of a fixed SDK commit. |
 | [`tools/`](tools/) | Analysis helpers used while porting, and the licence collector. |

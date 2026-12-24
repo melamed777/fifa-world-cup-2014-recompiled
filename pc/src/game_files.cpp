@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstring>
 #include <fstream>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <optional>
@@ -29,6 +30,8 @@
 
 #ifdef _WIN32
 #include <windows.h>
+#else
+#include <SDL3/SDL.h>
 #endif
 
 #include "game_text.h"
@@ -189,7 +192,8 @@ bool PutPicture(Bytes& d, std::pair<uint32_t, uint32_t> entry, uint32_t width, u
   return true;
 }
 
-// playstation_buttons.bin (the exe's resource 300; pc/src/game_files.rc).
+// playstation_buttons.bin (the exe's resource 300; pc/src/game_files.rc on
+// Windows, a data file copied next to the executable by CMake on Linux).
 std::span<const uint8_t> Pictures() {
 #ifdef _WIN32
   HRSRC found = FindResourceW(nullptr, MAKEINTRESOURCEW(300), MAKEINTRESOURCEW(10));  // RT_RCDATA
@@ -198,7 +202,14 @@ std::span<const uint8_t> Pictures() {
   if (!loaded) return {};
   return {static_cast<const uint8_t*>(LockResource(loaded)), SizeofResource(nullptr, found)};
 #else
-  return {};
+  static const Bytes pack = [] {
+    std::filesystem::path file =
+        rex::filesystem::GetExecutableFolder() / "playstation_buttons.bin";
+    std::ifstream in(file, std::ios::binary);
+    if (!in) return Bytes{};
+    return Bytes(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+  }();
+  return pack;
 #endif
 }
 
@@ -223,6 +234,18 @@ bool PlayStationControllerConnected() {
       return true;
     }
   }
+#else
+  // SDL is already initialized at this point (the app creates its window before
+  // the game starts). Sony's USB vendor ID is 0x054C.
+  int count = 0;
+  SDL_JoystickID* ids = SDL_GetJoysticks(&count);
+  bool found = false;
+  for (int i = 0; ids && i < count && !found; ++i) {
+    if (!SDL_IsGamepad(ids[i])) continue;
+    if (SDL_GetJoystickVendorForID(ids[i]) == 0x054C) found = true;
+  }
+  SDL_free(ids);
+  if (found) return true;
 #endif
   return false;
 }

@@ -1,0 +1,34 @@
+# Linux / Steam Deck example settings.
+# Copy next to the fifawc14 executable as fifawc14.toml (or into
+# ~/.local/share/2014 FIFA World Cup Brazil/fifawc14.toml) and adjust the path.
+# Any setting can also be passed on the command line as --name=value.
+
+# Folder containing default.xex and the .big files, or an .iso of the game.
+game_data_root = "/path/to/fifawc14"
+
+gpu_plugin = "xenos"             # Xenia-derived GPU emulation (Vulkan on Linux)
+log_file = "fifawc14.log"        # written to the data folder (see below)
+log_level = "debug"
+
+# Known requirements for this game (Xenia compatibility issue #273 and FIFA 14 #253):
+gpu_allow_invalid_fetch_constants = true  # EA titles leave texture fetch type bits unset
+readback_resolve = "full"                 # Vulkan: read GPU-rendered resolve results back to guest memory; the Windows GPU-side hooks in pc/fixes/gpu_memcpy.cpp only accelerate the D3D12 backend
+protect_zero = false                      # the game reads address 0 (allowed on hardware); protecting it crashes
+execute_unclipped_draw_vs_on_cpu = true    # estimate the extent of unclipped draws from their vertices (Xenia default; the SDK turns it off): without it, stencil/depth buffers claim all of the render memory and wipe the EA logo and the menu backgrounds behind 3D players (black)
+async_shader_compilation = false          # a draw waits for its pipeline instead of being skipped while it compiles: skipped, textures the game renders once (the ground outside the stadium) stay black until the next run, when the shader cache has them
+clear_memory_page_state = false            # keep track of the guest memory the GPU already has across frames: on, the SDK uploads it all again every frame in hundreds of small copies
+present_interval_cap = 1                  # the game holds cutscenes and many menus at 30 FPS (each frame shown for 2 refreshes, pc/fixes/present_interval.cpp); 1 lets them run at the refresh rate
+frame_rate_floor = 60                     # the game limits cutscenes (pre-match intro, goal celebrations) to 40 FPS (pc/src/frame_rate.cpp); 60 lifts that
+present_late_tolerance = 100              # flip late frames immediately instead of waiting for the next vblank
+
+# Linux / Steam Deck options:
+# fullscreen = true                       # SDK default: borderless fullscreen
+# fullscreen_exclusive = false
+# present_effect = "fsr"                  # FSR 1 sharpening/upscaling (patch 0015), useful on the 1280x800 Deck screen
+# fullscreen = false                      # windowed mode (16:9, kept while resizing)
+# windowed_width = 1280
+# windowed_height = 720
+
+# D3D12-only settings (d3d12_submit_on_primary_buffer_end,
+# d3d12_allow_variable_refresh_rate_and_tearing, d3d12_present_waitable, ...)
+# are omitted on Linux; they have no effect on the Vulkan backend.
