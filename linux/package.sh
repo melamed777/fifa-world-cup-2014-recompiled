@@ -24,6 +24,12 @@ for lib in "$BUILD"/librexruntime*.so "$BUILD"/librexgpu-xenos*.so "$BUILD"/libT
     cp -f "$lib" "$OUT/"
   fi
 done
+for launcher in "$ROOT/launcher/out/linux/Launcher" "$ROOT/launcher/out/Launcher"; do
+  if [[ -x "$launcher" ]]; then
+    cp -f "$launcher" "$OUT/Launcher"
+    break
+  fi
+done
 
 # Keeps settings and saves in this folder instead of the user data directory.
 touch "$OUT/portable.txt"

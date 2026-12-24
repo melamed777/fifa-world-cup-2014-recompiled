@@ -1,12 +1,18 @@
 #include "icon.h"
 
+#ifdef _WIN32
 #include <windows.h>
 #include <shlobj.h>
+#else
+#include <SDL3/SDL.h>
+#endif
 
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
+#include <cstdlib>
 #include <fstream>
+#include <iterator>
 #include <vector>
 
 #include "game_files.h"
@@ -96,17 +102,32 @@ Image Square(const Image& image, int size) {
   return out;
 }
 
+struct BitmapInfoHeader {
+  uint32_t biSize;
+  int32_t biWidth;
+  int32_t biHeight;
+  uint16_t biPlanes;
+  uint16_t biBitCount;
+  uint32_t biCompression;
+  uint32_t biSizeImage;
+  int32_t biXPelsPerMeter;
+  int32_t biYPelsPerMeter;
+  uint32_t biClrUsed;
+  uint32_t biClrImportant;
+};
+static_assert(sizeof(BitmapInfoHeader) == 40);
+
 // One .ico entry: a 32-bit bitmap (BGRA, bottom-up) and its empty AND mask.
 std::vector<uint8_t> IconBitmap(const Image& image) {
   int size = image.width;
   size_t mask_row = size_t((size + 31) / 32) * 4;
-  BITMAPINFOHEADER header = {};
+  BitmapInfoHeader header = {};
   header.biSize = sizeof(header);
   header.biWidth = size;
   header.biHeight = size * 2;  // the colour bitmap and the mask
   header.biPlanes = 1;
   header.biBitCount = 32;
-  header.biSizeImage = DWORD(size_t(size) * size * 4 + mask_row * size);
+  header.biSizeImage = uint32_t(size_t(size) * size * 4 + mask_row * size);
   std::vector<uint8_t> data(sizeof(header) + header.biSizeImage);
   std::memcpy(data.data(), &header, sizeof(header));
   uint8_t* pixels = data.data() + sizeof(header);
@@ -168,6 +189,7 @@ bool WriteGameIcon(const GameFiles& files, const fs::path& ico) {
   return true;
 }
 
+#ifdef _WIN32
 void SetWindowIcon(void* window, const fs::path& ico) {
   std::error_code ec;
   if (!window || !fs::exists(ico, ec)) return;
@@ -199,5 +221,63 @@ void RefreshShellIcons(const fs::path& ico) {
     CoTaskMemFree(path);
   }
 }
+#else
+namespace {
+uint16_t Le16(const uint8_t* p) { return uint16_t(p[0] | p[1] << 8); }
+uint32_t Le32(const uint8_t* p) {
+  return uint32_t(p[0]) | uint32_t(p[1]) << 8 | uint32_t(p[2]) << 16 | uint32_t(p[3]) << 24;
+}
+}  // namespace
+
+void SetWindowIcon(void* window, const fs::path& ico) {
+  std::error_code ec;
+  if (!window || !fs::exists(ico, ec)) return;
+  std::ifstream in(ico, std::ios::binary);
+  if (!in) return;
+  std::vector<uint8_t> data((std::istreambuf_iterator<char>(in)),
+                            std::istreambuf_iterator<char>());
+  if (data.size() < 6 || Le16(&data[0]) != 0 || Le16(&data[2]) != 1) return;
+  const uint32_t count = Le16(&data[4]);
+  if (data.size() < 6 + size_t(count) * 16) return;
+  int best = -1, best_area = -1;
+  for (uint32_t i = 0; i < count; ++i) {
+    const uint8_t* entry = &data[6 + size_t(i) * 16];
+    int w = entry[0] ? entry[0] : 256, h = entry[1] ? entry[1] : 256;
+    if (w * h > best_area) {
+      best_area = w * h;
+      best = int(i);
+    }
+  }
+  if (best < 0) return;
+  const uint8_t* entry = &data[6 + size_t(best) * 16];
+  const uint32_t bytes = Le32(entry + 8), offset = Le32(entry + 12);
+  if (offset > data.size() || bytes > data.size() - offset || bytes < 40) return;
+  const uint8_t* picture = data.data() + offset;
+  const uint32_t header_size = Le32(picture);
+  const int32_t raw_width = int32_t(Le32(picture + 4));
+  const int32_t raw_height = int32_t(Le32(picture + 8));
+  if (header_size < 40 || header_size > bytes || raw_width <= 0) return;
+  const int width = raw_width, height = std::abs(raw_height) / 2;
+  if (height <= 0 || size_t(header_size) + size_t(width) * height * 4 > bytes) return;
+  SDL_Surface* surface = SDL_CreateSurface(width, height, SDL_PIXELFORMAT_RGBA32);
+  if (!surface) return;
+  const uint8_t* pixels = picture + header_size;
+  for (int y = 0; y < height; ++y) {
+    const int source_y = raw_height > 0 ? height - 1 - y : y;
+    const uint8_t* from = pixels + size_t(source_y) * width * 4;
+    uint8_t* to = static_cast<uint8_t*>(surface->pixels) + size_t(y) * surface->pitch;
+    for (int x = 0; x < width; ++x) {
+      to[x * 4 + 0] = from[x * 4 + 2];
+      to[x * 4 + 1] = from[x * 4 + 1];
+      to[x * 4 + 2] = from[x * 4 + 0];
+      to[x * 4 + 3] = from[x * 4 + 3];
+    }
+  }
+  SDL_SetWindowIcon(static_cast<SDL_Window*>(window), surface);
+  SDL_DestroySurface(surface);
+}
+
+void RefreshShellIcons(const fs::path&) {}
+#endif
 
 }  // namespace launcher

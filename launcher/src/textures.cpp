@@ -3,6 +3,13 @@
 #include <algorithm>
 #include <cstring>
 
+#ifdef _WIN32
+#include <d3d11.h>
+#include <wrl/client.h>
+#else
+#include <SDL3/SDL_opengl.h>
+#endif
+
 #include "game_files.h"
 
 namespace launcher {
@@ -159,9 +166,10 @@ std::vector<uint8_t> DecodeXpr2(const std::vector<uint8_t>& xpr2, int* width_out
   return {};
 }
 
-Texture LoadRgba(ID3D11Device* device, const std::vector<uint8_t>& rgba, int width, int height) {
+Texture LoadRgba(TextureDevice* device, const std::vector<uint8_t>& rgba, int width, int height) {
   Texture texture;
   if (width <= 0 || height <= 0 || rgba.size() < size_t(width) * height * 4) return texture;
+#ifdef _WIN32
   D3D11_TEXTURE2D_DESC desc = {};
   desc.Width = UINT(width);
   desc.Height = UINT(height);
@@ -177,27 +185,58 @@ Texture LoadRgba(ID3D11Device* device, const std::vector<uint8_t>& rgba, int wid
   if (FAILED(device->CreateShaderResourceView(resource.Get(), nullptr, &texture.view))) {
     return texture;
   }
+#else
+  (void)device;
+  GLuint id = 0;
+  glGenTextures(1, &id);
+  if (!id) return texture;
+  glBindTexture(GL_TEXTURE_2D, id);
+  glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+  glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
+  glBindTexture(GL_TEXTURE_2D, 0);
+  texture.gl_texture = id;
+#endif
   texture.width = width;
   texture.height = height;
   return texture;
 }
 
-Texture LoadDds(ID3D11Device* device, const std::vector<uint8_t>& dds) {
+Texture LoadDds(TextureDevice* device, const std::vector<uint8_t>& dds) {
   Texture texture;
   if (dds.size() < 128 || std::memcmp(dds.data(), "DDS ", 4) != 0) return texture;
   uint32_t height, width;
   std::memcpy(&height, &dds[12], 4);
   std::memcpy(&width, &dds[16], 4);
+#ifdef _WIN32
   DXGI_FORMAT format;
+#else
+  uint32_t format;
+#endif
   uint32_t block_bytes;
   if (std::memcmp(&dds[84], "DXT1", 4) == 0) {
+#ifdef _WIN32
     format = DXGI_FORMAT_BC1_UNORM;
+#else
+    format = 18;
+#endif
     block_bytes = 8;
   } else if (std::memcmp(&dds[84], "DXT3", 4) == 0) {
+#ifdef _WIN32
     format = DXGI_FORMAT_BC2_UNORM;
+#else
+    format = 19;
+#endif
     block_bytes = 16;
   } else if (std::memcmp(&dds[84], "DXT5", 4) == 0) {
+#ifdef _WIN32
     format = DXGI_FORMAT_BC3_UNORM;
+#else
+    format = 20;
+#endif
     block_bytes = 16;
   } else {
     return texture;
@@ -205,6 +244,7 @@ Texture LoadDds(ID3D11Device* device, const std::vector<uint8_t>& dds) {
   uint32_t row_bytes = (width + 3) / 4 * block_bytes;
   if (dds.size() < 128 + size_t(row_bytes) * ((height + 3) / 4)) return texture;
 
+#ifdef _WIN32
   D3D11_TEXTURE2D_DESC desc = {};
   desc.Width = width;
   desc.Height = height;
@@ -220,9 +260,22 @@ Texture LoadDds(ID3D11Device* device, const std::vector<uint8_t>& dds) {
   if (FAILED(device->CreateShaderResourceView(resource.Get(), nullptr, &texture.view))) {
     return texture;
   }
+#else
+  int decoded_width = 0, decoded_height = 0;
+  std::vector<uint8_t> rgba = DecodeDds(dds, &decoded_width, &decoded_height);
+  if (rgba.empty()) return texture;
+  texture = LoadRgba(device, rgba, decoded_width, decoded_height);
+  if (!texture) return texture;
+#endif
   // The visible part: the bounding box of pixels with alpha > 0.
   uint32_t blocks_x = (width + 3) / 4, blocks_y = (height + 3) / 4;
-  bool dxt3 = format == DXGI_FORMAT_BC2_UNORM;
+  bool dxt3 = format ==
+#ifdef _WIN32
+              DXGI_FORMAT_BC2_UNORM
+#else
+              19
+#endif
+      ;
   int x0 = int(width), y0 = int(height), x1 = -1, y1 = -1;
   for (uint32_t by = 0; by < blocks_y; ++by) {
     for (uint32_t bx = 0; bx < blocks_x; ++bx) {
@@ -243,7 +296,7 @@ Texture LoadDds(ID3D11Device* device, const std::vector<uint8_t>& dds) {
   return texture;
 }
 
-Texture LoadGameTexture(ID3D11Device* device, const GameFiles& files, const std::string& path) {
+Texture LoadGameTexture(TextureDevice* device, const GameFiles& files, const std::string& path) {
   auto data = files.Read(path);
   return data ? LoadDds(device, *data) : Texture{};
 }

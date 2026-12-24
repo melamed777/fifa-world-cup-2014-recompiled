@@ -1,17 +1,24 @@
 #include "settings.h"
 
+#ifdef _WIN32
 #include <windows.h>
 #include <shellapi.h>
 #include <shlobj.h>
 #include <shobjidl.h>
 #include <wrl/client.h>
+#else
+#include "platform.h"
+#endif
 
+#include <cstdio>
+#include <cstdlib>
 #include <fstream>
 #include <memory>
 #include <regex>
 
 #include "i18n.h"
 #include "squads_import.h"
+#include "virtual_keys.h"
 
 namespace launcher {
 
@@ -211,7 +218,11 @@ namespace {
 void OpenFolder(const fs::path& folder) {
   std::error_code ec;
   fs::create_directories(folder, ec);
+#ifdef _WIN32
   ShellExecuteW(nullptr, L"open", folder.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+#else
+  platform::OpenPath(folder);
+#endif
 }
 
 uint64_t FolderBytes(const fs::path& folder) {
@@ -235,6 +246,7 @@ std::string Size(uint64_t bytes) {
   return text;
 }
 
+#ifdef _WIN32
 // The desktop shortcut's file on a desktop (the player's own, or the shared
 // one the installer puts it on), named as the installer names it.
 fs::path DesktopShortcut(REFKNOWNFOLDERID desktop_id) {
@@ -279,11 +291,18 @@ void CreateDesktopShortcut(const fs::path& data_folder) {
     SHChangeNotify(SHCNE_CREATE, SHCNF_PATHW, shortcut.c_str(), nullptr);
   }
 }
+#else
+bool HasDesktopShortcut() { return platform::HasDesktopShortcut(); }
+void CreateDesktopShortcut(const fs::path& data_folder) {
+  platform::CreateDesktopShortcut(data_folder);
+}
+#endif
 
 // The resolution of the screen the game opens on (the `monitor` setting: 0 the
 // main one, otherwise its place with the main one first, as the game counts), in
 // real pixels. From its display mode, since the launcher isn't DPI aware and
 // Windows scales the sizes it reports to it.
+#ifdef _WIN32
 std::pair<int, int> ScreenSize(int monitor) {
   std::vector<std::wstring> devices;
   EnumDisplayMonitors(
@@ -307,6 +326,9 @@ std::pair<int, int> ScreenSize(int monitor) {
   }
   return {int(mode.dmPelsWidth), int(mode.dmPelsHeight)};
 }
+#else
+std::pair<int, int> ScreenSize(int monitor) { return platform::ScreenSize(monitor); }
+#endif
 
 Option OnOff(const char* label, std::string key, std::string fallback, std::string help) {
   Option option;
@@ -387,7 +409,11 @@ std::vector<Section> MakeSections(const fs::path& data_folder, const fs::path& u
     buttons.defaults = {{"button_icons", "\"auto\""}};
     display.options.push_back(buttons);
 
+#ifdef _WIN32
     int monitors = GetSystemMetrics(SM_CMONITORS);
+#else
+    int monitors = platform::MonitorCount();
+#endif
     if (monitors > 1) {
       Option monitor;
       monitor.label = T("Monitor");
@@ -405,6 +431,7 @@ std::vector<Section> MakeSections(const fs::path& data_folder, const fs::path& u
     sync.help = T("On prevents screen tearing and caps the frame rate to your monitor's refresh "
                   "rate. Off removes the cap but may cause tearing.");
     // At Play, On also lowers the game's rate to the screen's (main.cpp).
+#ifdef _WIN32
     sync.choices = {{T("On"),
                      {{"d3d12_allow_variable_refresh_rate_and_tearing", "false"},
                       {"vsync_to_display", "true"}},
@@ -415,6 +442,24 @@ std::vector<Section> MakeSections(const fs::path& data_folder, const fs::path& u
                      {}}};
     sync.defaults = {{"d3d12_allow_variable_refresh_rate_and_tearing", "false"},
                      {"vsync_to_display", "true"}};
+#else
+    sync.choices = {{T("On"),
+                     {{"vsync", "true"},
+                      {"vulkan_allow_present_mode_immediate", "false"},
+                      {"vulkan_allow_present_mode_mailbox", "false"},
+                      {"vulkan_allow_present_mode_fifo_relaxed", "false"}},
+                     {}},
+                    {T("Off"),
+                     {{"vsync", "false"},
+                      {"vulkan_allow_present_mode_immediate", "true"},
+                      {"vulkan_allow_present_mode_mailbox", "true"},
+                      {"vulkan_allow_present_mode_fifo_relaxed", "true"}},
+                     {}}};
+    sync.defaults = {{"vsync", "true"},
+                     {"vulkan_allow_present_mode_immediate", "false"},
+                     {"vulkan_allow_present_mode_mailbox", "false"},
+                     {"vulkan_allow_present_mode_fifo_relaxed", "false"}};
+#endif
     display.options.push_back(sync);
     Option rate;
     rate.label = T("Frame rate");
@@ -491,7 +536,11 @@ std::vector<Section> MakeSections(const fs::path& data_folder, const fs::path& u
                    "straight to your desktop. Either way, errors still show up in the launcher.");
     after.choices = {{T("Show this menu"), {{"after_game", "\"menu\""}}, {}},
                      {T("Close the launcher"), {{"after_game", "\"close\""}}, {}}};
+#ifdef _WIN32
     bool recomplauncher = GetEnvironmentVariableW(L"RECOMPLAUNCHER", nullptr, 0) != 0;
+#else
+    bool recomplauncher = platform::StartedByRecompLauncher();
+#endif
     after.defaults = {{"after_game", recomplauncher ? "\"close\"" : "\"menu\""}};
     after.local = true;
     app.options.push_back(after);

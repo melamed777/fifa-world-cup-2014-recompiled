@@ -20,8 +20,6 @@
 #include <unordered_map>
 #include <vector>
 
-#include <d3d11.h>
-
 #include "audio.h"
 #include "language_picker.h"
 #include "settings.h"
@@ -45,7 +43,7 @@ enum class ControllerStyle { kXbox, kPlayStation };
 class Ui {
  public:
   // Loads the art and fonts from the game. False if something essential is missing.
-  bool Load(ID3D11Device* device, const GameFiles& files, const std::filesystem::path& data_folder,
+  bool Load(TextureDevice* device, const GameFiles& files, const std::filesystem::path& data_folder,
             const std::filesystem::path& user_folder);
   // Menu sounds and music (may be silent); the Sound settings apply to it.
   void SetAudio(Audio* audio);

@@ -1,7 +1,11 @@
 #include "game_check.h"
 
+#ifdef _WIN32
 #include <windows.h>
 #include <bcrypt.h>
+#else
+#include <openssl/evp.h>
+#endif
 
 #include <algorithm>
 #include <cstdio>
@@ -56,8 +60,9 @@ uint32_t Be32(const uint8_t* p) {
 uint16_t Be16(const uint8_t* p) { return uint16_t(p[0] << 8 | p[1]); }
 
 std::string Sha256(const std::vector<uint8_t>& data) {
-  BCRYPT_ALG_HANDLE algorithm = nullptr;
   uint8_t digest[32] = {};
+#ifdef _WIN32
+  BCRYPT_ALG_HANDLE algorithm = nullptr;
   if (BCryptOpenAlgorithmProvider(&algorithm, BCRYPT_SHA256_ALGORITHM, nullptr, 0) != 0) {
     return {};
   }
@@ -65,6 +70,13 @@ std::string Sha256(const std::vector<uint8_t>& data) {
                                ULONG(data.size()), digest, sizeof(digest));
   BCryptCloseAlgorithmProvider(algorithm, 0);
   if (status != 0) return {};
+#else
+  unsigned int length = 0;
+  if (EVP_Digest(data.data(), data.size(), digest, &length, EVP_sha256(), nullptr) != 1 ||
+      length != sizeof(digest)) {
+    return {};
+  }
+#endif
   std::string hex;
   char byte[3];
   for (uint8_t b : digest) {
@@ -76,18 +88,19 @@ std::string Sha256(const std::vector<uint8_t>& data) {
 
 // AES-128 decryption, ECB or CBC with a zero IV; `data` is a whole number of
 // blocks. False on failure.
-bool AesDecrypt(const uint8_t key[16], const wchar_t* mode, const uint8_t* data, size_t size,
+bool AesDecrypt(const uint8_t key[16], bool cbc, const uint8_t* data, size_t size,
                 uint8_t* out) {
+#ifdef _WIN32
   BCRYPT_ALG_HANDLE algorithm = nullptr;
   BCRYPT_KEY_HANDLE handle = nullptr;
   bool ok = false;
+  const wchar_t* mode = cbc ? BCRYPT_CHAIN_MODE_CBC : BCRYPT_CHAIN_MODE_ECB;
   if (BCryptOpenAlgorithmProvider(&algorithm, BCRYPT_AES_ALGORITHM, nullptr, 0) == 0 &&
       BCryptSetProperty(algorithm, BCRYPT_CHAINING_MODE, (PUCHAR)mode,
                         ULONG((wcslen(mode) + 1) * sizeof(wchar_t)), 0) == 0 &&
       BCryptGenerateSymmetricKey(algorithm, &handle, nullptr, 0, const_cast<PUCHAR>(key), 16,
                                  0) == 0) {
     uint8_t iv[16] = {};
-    bool cbc = wcscmp(mode, BCRYPT_CHAIN_MODE_CBC) == 0;
     ULONG written = 0;
     ok = BCryptDecrypt(handle, const_cast<PUCHAR>(data), ULONG(size), nullptr,
                        cbc ? iv : nullptr, cbc ? sizeof(iv) : 0, out, ULONG(size), &written,
@@ -97,6 +110,20 @@ bool AesDecrypt(const uint8_t key[16], const wchar_t* mode, const uint8_t* data,
   if (handle) BCryptDestroyKey(handle);
   if (algorithm) BCryptCloseAlgorithmProvider(algorithm, 0);
   return ok;
+#else
+  EVP_CIPHER_CTX* ctx = EVP_CIPHER_CTX_new();
+  if (!ctx) return false;
+  const uint8_t iv[16] = {};
+  int written = 0, final_written = 0;
+  bool ok = EVP_DecryptInit_ex(ctx, cbc ? EVP_aes_128_cbc() : EVP_aes_128_ecb(), nullptr, key,
+                               cbc ? iv : nullptr) == 1 &&
+            EVP_CIPHER_CTX_set_padding(ctx, 0) == 1 &&
+            EVP_DecryptUpdate(ctx, out, &written, data, int(size)) == 1 &&
+            EVP_DecryptFinal_ex(ctx, out + written, &final_written) == 1 &&
+            size_t(written + final_written) == size;
+  EVP_CIPHER_CTX_free(ctx);
+  return ok;
+#endif
 }
 
 // An optional header's value or offset; nothing if absent.
@@ -133,15 +160,13 @@ std::vector<uint8_t> UnpackXex(const std::vector<uint8_t>& xex) {
   std::vector<uint8_t> payload(xex.begin() + header_size, xex.end());
   if (encryption == 1) {
     uint8_t session_key[16];
-    if (!AesDecrypt(kRetailKey, BCRYPT_CHAIN_MODE_ECB, &xex[security + 0x150], 16,
-                    session_key)) {
+    if (!AesDecrypt(kRetailKey, false, &xex[security + 0x150], 16, session_key)) {
       return {};
     }
     // One CBC stream over all data blocks back to back.
     payload.resize(payload.size() - payload.size() % 16);
     std::vector<uint8_t> plain(payload.size());
-    if (!AesDecrypt(session_key, BCRYPT_CHAIN_MODE_CBC, payload.data(), payload.size(),
-                    plain.data())) {
+    if (!AesDecrypt(session_key, true, payload.data(), payload.size(), plain.data())) {
       return {};
     }
     payload = std::move(plain);

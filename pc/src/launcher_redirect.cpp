@@ -7,6 +7,10 @@
 #ifdef _WIN32
 #include <windows.h>
 #include <shellapi.h>
+#else
+#include <cstdlib>
+#include <sys/wait.h>
+#include <unistd.h>
 #endif
 
 // A command-line flag, not an environment variable: reading those is one of
@@ -32,10 +36,29 @@ void OpenLauncherIfNoGame(const std::filesystem::path& game_data_root) {
                 SW_SHOWNORMAL);
   ExitProcess(0);
 #else
-  // There is no separate launcher on Linux: explain how to point the game at
-  // the player's own copy (folder with default.xex, or an .iso).
-  REXLOG_ERROR(
-      "No game data at game_data_root (from fifawc14.toml or the command line). Set "
-      "game_data_root to a folder containing default.xex, or to an .iso of the game.");
+  // Started by the launcher's Play: it already found the game and is waiting
+  // for this process.
+  if (REXCVAR_GET(from_launcher)) {
+    REXLOG_ERROR("No game at game_data_root (from the config, or it couldn't be read)");
+    return;
+  }
+  std::filesystem::path launcher = rex::filesystem::GetExecutableFolder() / "Launcher";
+  if (!std::filesystem::exists(launcher, ec)) {
+    REXLOG_ERROR(
+        "No game data at game_data_root (from fifawc14.toml or the command line). Set "
+        "game_data_root to a folder containing default.xex, or to an .iso of the game.");
+    return;
+  }
+  pid_t pid = fork();
+  if (pid == 0) {
+    std::string path = launcher.string();
+    execl(path.c_str(), path.c_str(), static_cast<char*>(nullptr));
+    _exit(127);
+  }
+  if (pid > 0) {
+    int status = 0;
+    waitpid(pid, &status, 0);
+  }
+  std::exit(0);
 #endif
 }

@@ -1,7 +1,5 @@
 #include "setup.h"
 
-#include <windows.h>
-
 #include <algorithm>
 #include <cfloat>
 #include <cmath>
@@ -10,6 +8,7 @@
 #include <imgui.h>
 
 #include "game_source.h"
+#include "platform.h"
 #include "i18n.h"
 #include "log.h"
 
@@ -64,6 +63,7 @@ void Folder(ImDrawList* draw, ImVec2 c, float r, ImU32 color, float thickness) {
 
 bool Setup::Load() {
   ImGuiIO& io = ImGui::GetIO();
+#ifdef _WIN32
   wchar_t windows[MAX_PATH] = L"C:\\Windows";
   GetWindowsDirectoryW(windows, MAX_PATH);
   fs::path fonts = fs::path(windows) / "Fonts";
@@ -83,6 +83,27 @@ bool Setup::Load() {
   if (!semibold_) semibold_ = add("tahomabd.ttf");
   if (!semibold_) semibold_ = add("arialbd.ttf");
   if (!semibold_) semibold_ = regular_;
+#else
+  auto add = [&](std::initializer_list<const char*> names) -> ImFont* {
+    for (const char* name : names) {
+      fs::path path = platform::FindSystemFont({name});
+      if (path.empty()) continue;
+      std::u8string utf8 = path.u8string();
+      return io.Fonts->AddFontFromFileTTF(reinterpret_cast<const char*>(utf8.c_str()), 32.0f);
+    }
+    return nullptr;
+  };
+  // Segoe UI if the user has it (e.g. from a Windows font pack), otherwise a
+  // close open-source UI sans (DejaVu Sans / Liberation Sans / Noto Sans).
+  regular_ = add({"segoeui.ttf", "DejaVuSans.ttf", "LiberationSans-Regular.ttf",
+                  "NotoSans-Regular.ttf", "NotoSansDisplay-Regular.ttf", "Ubuntu-R.ttf",
+                  "Cantarell-Regular.ttf", "FreeSans.ttf"});
+  semibold_ = add({"seguisb.ttf", "segoeuib.ttf", "DejaVuSans-Bold.ttf",
+                   "LiberationSans-Bold.ttf", "NotoSans-Bold.ttf", "Ubuntu-B.ttf",
+                   "Cantarell-Bold.ttf"});
+  if (!regular_) regular_ = io.Fonts->AddFontDefault();
+  if (!semibold_) semibold_ = regular_;
+#endif
   return regular_ != nullptr;
 }
 

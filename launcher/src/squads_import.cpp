@@ -1,8 +1,13 @@
 #include "squads_import.h"
 
+#ifdef _WIN32
 #include <windows.h>
 #include <shobjidl.h>
 #include <wrl/client.h>
+#else
+#include <ctime>
+#include "platform.h"
+#endif
 
 #include <algorithm>
 #include <array>
@@ -20,7 +25,9 @@
 namespace launcher {
 
 namespace fs = std::filesystem;
+#ifdef _WIN32
 using Microsoft::WRL::ComPtr;
+#endif
 
 namespace {
 
@@ -108,12 +115,21 @@ std::optional<std::vector<uint8_t>> FromPackage(const std::vector<uint8_t>& d, b
 
 // "Squads 20261115174500", the game's own naming, with the time of the import.
 std::string NameNow() {
+#ifdef _WIN32
   SYSTEMTIME t;
   GetLocalTime(&t);
   char name[32];
   std::snprintf(name, sizeof(name), "Squads %04u%02u%02u%02u%02u%02u", t.wYear, t.wMonth, t.wDay,
                 t.wHour, t.wMinute, t.wSecond);
   return name;
+#else
+  std::time_t now = std::time(nullptr);
+  std::tm tm = {};
+  localtime_r(&now, &tm);
+  char stamp[32];
+  std::strftime(stamp, sizeof(stamp), "%Y%m%d%H%M%S", &tm);
+  return std::string("Squads ") + stamp;
+#endif
 }
 
 // The SDK's XCONTENT_AGGREGATE_DATA (328 bytes): device, content type (saved
@@ -164,6 +180,7 @@ bool WriteFile(const fs::path& path, const std::vector<uint8_t>& data) {
 }
 
 fs::path PickFile() {
+#ifdef _WIN32
   ComPtr<IFileOpenDialog> dialog;
   if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER,
                               IID_PPV_ARGS(&dialog)))) {
@@ -183,6 +200,10 @@ fs::path PickFile() {
   fs::path file = picked;
   CoTaskMemFree(picked);
   return file;
+#else
+  WatchdogPause();
+  return platform::PickFile(nullptr, T("The squads file"), T("All files"), "*");
+#endif
 }
 
 }  // namespace

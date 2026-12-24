@@ -1,14 +1,20 @@
 #include "audio.h"
 
+#ifdef _WIN32
 #include <windows.h>
 #include <xaudio2.h>
 #include <wrl/client.h>
+#else
+#include <SDL3/SDL.h>
+#endif
 
 #include <algorithm>
 #include <cctype>
 #include <condition_variable>
 #include <cstring>
 #include <map>
+#include <memory>
+#include <mutex>
 #include <random>
 #include <set>
 
@@ -256,6 +262,7 @@ bool DecodeSps(const std::vector<uint8_t>& sps, Pcm& out) {
 
 // ------------------------------------------------------------------ playback
 
+
 namespace {
 
 // The soundtrack: bank entry -> artist, title, cover. The game's own track list is
@@ -322,6 +329,7 @@ std::string Lower(std::string text) {
   return text;
 }
 
+#ifdef _WIN32
 WAVEFORMATEX Format(const Pcm& pcm) {
   WAVEFORMATEX format = {};
   format.wFormatTag = WAVE_FORMAT_PCM;
@@ -536,5 +544,244 @@ void Audio::SetMusic(bool enabled, float volume) {
   if (s.music_enabled && !enabled) s.StopMusic();
   s.music_enabled = enabled;
 }
+
+#else
+
+struct Audio::Impl {
+  SDL_AudioStream* stream = nullptr;
+  SDL_AudioSpec spec{SDL_AUDIO_S16LE, 2, 48000};
+  std::vector<Pcm> effects;  // by Effect
+  struct EffectVoice {
+    const Pcm* pcm;
+    double pos;
+    float gain;
+  };
+  std::vector<EffectVoice> voices;
+  std::mutex audio_mutex;
+  std::shared_ptr<Pcm> music_pcm;
+  double music_pos = 0.0;
+
+  // Music: the next song decodes on a worker thread while one plays.
+  const GameFiles* files = nullptr;
+  SoundBank banks[2];
+  struct Track {
+    int bank;
+    size_t entry;
+    Song song;
+  };
+  std::vector<Track> playlist;
+  size_t next_track = 0;
+  Song current;
+  std::atomic<bool> music_enabled{true};
+  std::atomic<float> music_volume{0.6f};
+
+  std::thread worker;
+  std::mutex mutex;
+  std::condition_variable wake;
+  bool want_next = false, quit = false, next_ready = false;
+  Pcm next_pcm;
+  Song next_song;
+
+  bool Available() const { return stream != nullptr; }
+
+  void Worker() {
+    std::unique_lock lock(mutex);
+    while (true) {
+      wake.wait(lock, [&] { return quit || want_next; });
+      if (quit) return;
+      want_next = false;
+      Track track = playlist[next_track % playlist.size()];
+      next_track = (next_track + 1) % playlist.size();
+      lock.unlock();
+      Pcm pcm;
+      bool ok = DecodeSps(banks[track.bank].Stream(*files, track.entry), pcm);
+      lock.lock();
+      if (ok) {
+        next_pcm = std::move(pcm);
+        next_song = track.song;
+        next_ready = true;
+      } else {
+        want_next = true;  // a song that doesn't decode is skipped
+      }
+    }
+  }
+
+  void StopMusic() {
+    std::lock_guard lock(audio_mutex);
+    music_pcm.reset();
+    music_pos = 0.0;
+    current = {};
+  }
+
+  static void SDLCALL StreamCallback(void* userdata, SDL_AudioStream* out_stream,
+                                     int additional, int) {
+    auto* self = static_cast<Impl*>(userdata);
+    if (additional <= 0) return;
+    const int frames = std::max(1, additional / int(2 * sizeof(int16_t)));
+    std::vector<int16_t> samples(size_t(frames) * 2, 0);
+    {
+      std::lock_guard lock(self->audio_mutex);
+      std::vector<float> mix(size_t(frames) * 2, 0.0f);
+      auto add = [&](const Pcm& pcm, double& pos, float gain) {
+        if (pcm.channels <= 0 || pcm.sample_rate <= 0 || pcm.samples.empty()) return;
+        const size_t total_frames = pcm.samples.size() / size_t(pcm.channels);
+        const double step = double(pcm.sample_rate) / double(self->spec.freq);
+        for (int f = 0; f < frames; ++f) {
+          if (pos >= double(total_frames)) break;
+          const size_t i = size_t(pos);
+          const float frac = float(pos - double(i));
+          auto source = [&](int channel) {
+            const int c = pcm.channels == 1 ? 0 : std::min(channel, pcm.channels - 1);
+            const float a = pcm.samples[i * size_t(pcm.channels) + size_t(c)] / 32768.0f;
+            const float b = i + 1 < total_frames
+                                ? pcm.samples[(i + 1) * size_t(pcm.channels) + size_t(c)] / 32768.0f
+                                : a;
+            return a + (b - a) * frac;
+          };
+          for (int c = 0; c < 2; ++c) {
+            mix[size_t(f) * 2 + size_t(c)] += source(c) * gain;
+          }
+          pos += step;
+        }
+      };
+      if (self->music_pcm && self->music_enabled.load()) {
+        const float volume = self->music_volume.load();
+        add(*self->music_pcm, self->music_pos, volume * volume);
+      }
+      for (EffectVoice& voice : self->voices) add(*voice.pcm, voice.pos, voice.gain);
+      self->voices.erase(
+          std::remove_if(self->voices.begin(), self->voices.end(), [](const EffectVoice& voice) {
+            size_t total = voice.pcm->samples.size() / size_t(std::max(1, voice.pcm->channels));
+            return voice.pos >= double(total);
+          }),
+          self->voices.end());
+      for (size_t i = 0; i < mix.size(); ++i) {
+        samples[i] = int16_t(std::clamp(mix[i], -1.0f, 1.0f) * 32767.0f);
+      }
+    }
+    SDL_PutAudioStreamData(out_stream, samples.data(), int(samples.size() * sizeof(int16_t)));
+  }
+};
+
+Audio::Audio() : impl_(std::make_unique<Impl>()) {}
+
+Audio::~Audio() {
+  {
+    std::lock_guard lock(impl_->mutex);
+    impl_->quit = true;
+  }
+  impl_->wake.notify_all();
+  if (impl_->worker.joinable()) impl_->worker.join();
+  if (impl_->stream) {
+    SDL_DestroyAudioStream(impl_->stream);
+    impl_->stream = nullptr;
+  }
+}
+
+void Audio::Load(const GameFiles& files, bool anthem_first) {
+  Impl& s = *impl_;
+  s.files = &files;
+  SDL_AudioSpec desired{SDL_AUDIO_S16LE, 2, 48000};
+  s.stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &desired,
+                                       Impl::StreamCallback, &s);
+  if (!s.stream) {
+    Log("audio: no sound device (%s), menu stays silent", SDL_GetError());
+  } else {
+    SDL_ResumeAudioStreamDevice(s.stream);
+  }
+  SoundBank menu;
+  if (menu.Load(files, "audiodata/uisfx/ui_sfx_core_menu")) {
+    s.effects.resize(std::size(kEffectSounds));
+    for (size_t e = 0; e < std::size(kEffectSounds); ++e) {
+      for (size_t i = 0; i < menu.entries().size(); ++i) {
+        if (Lower(menu.entries()[i].name) == kEffectSounds[e]) {
+          DecodeSps(menu.Stream(files, i), s.effects[e]);
+          break;
+        }
+      }
+    }
+  }
+  const char* bank_names[] = {"audiodata/eatrax/eatrax_01", "audiodata/eatrax/eatrax_02"};
+  for (int b = 0; b < 2; ++b) {
+    if (!s.banks[b].Load(files, bank_names[b])) continue;
+    for (size_t i = 0; i < s.banks[b].entries().size(); ++i) {
+      auto track = kTracks.find(s.banks[b].entries()[i].name);
+      if (track != kTracks.end()) s.playlist.push_back({b, i, track->second});
+    }
+  }
+  size_t effects = 0;
+  for (const Pcm& pcm : s.effects) effects += !pcm.samples.empty();
+  Log("audio: %zu menu sounds, %zu songs", effects, s.playlist.size());
+  if (!s.playlist.empty()) {
+    std::shuffle(s.playlist.begin(), s.playlist.end(), std::mt19937(std::random_device{}()));
+    if (anthem_first) {
+      auto anthem = std::find_if(s.playlist.begin(), s.playlist.end(), [](const Impl::Track& t) {
+        return t.song.title == "We Are One (Ole Ola)";
+      });
+      if (anthem != s.playlist.end()) std::iter_swap(s.playlist.begin(), anthem);
+    }
+    s.worker = std::thread([&s] { s.Worker(); });
+    std::lock_guard lock(s.mutex);
+    s.want_next = true;
+    s.wake.notify_all();
+  }
+}
+
+void Audio::Play(Effect effect) {
+  Impl& s = *impl_;
+  if (!sounds_enabled_ || !s.Available() || size_t(effect) >= s.effects.size()) return;
+  const Pcm& pcm = s.effects[size_t(effect)];
+  if (pcm.samples.empty()) return;
+  std::lock_guard lock(s.audio_mutex);
+  s.voices.push_back({&pcm, 0.0, sounds_volume_ * sounds_volume_ * kEffectGains[size_t(effect)]});
+}
+
+void Audio::Update() {
+  Impl& s = *impl_;
+  if (!s.Available() || !s.music_enabled || s.playlist.empty()) return;
+  {
+    std::lock_guard audio_lock(s.audio_mutex);
+    if (s.music_pcm) {
+      const size_t total = s.music_pcm->samples.size() / size_t(std::max(1, s.music_pcm->channels));
+      if (s.music_pos < double(total)) return;
+    }
+  }
+  std::lock_guard lock(s.mutex);
+  if (!s.next_ready) return;
+  std::shared_ptr<Pcm> pcm = std::make_shared<Pcm>(std::move(s.next_pcm));
+  Song song = s.next_song;
+  s.next_ready = false;
+  {
+    std::lock_guard audio_lock(s.audio_mutex);
+    s.music_pcm = std::move(pcm);
+    s.music_pos = 0.0;
+    s.current = song;
+  }
+  s.want_next = true;  // decode the following song meanwhile
+  s.wake.notify_all();
+}
+
+void Audio::SkipSong() {
+  Impl& s = *impl_;
+  std::lock_guard lock(s.mutex);
+  if (s.next_ready) s.StopMusic();
+}
+
+Song Audio::CurrentSong() const {
+  Impl& s = *impl_;
+  std::lock_guard lock(s.audio_mutex);
+  if (!s.music_pcm) return {};
+  const size_t total = s.music_pcm->samples.size() / size_t(std::max(1, s.music_pcm->channels));
+  return s.music_pos < double(total) ? s.current : Song{};
+}
+
+void Audio::SetMusic(bool enabled, float volume) {
+  Impl& s = *impl_;
+  const bool was_enabled = s.music_enabled.exchange(enabled);
+  s.music_volume = volume;
+  if (was_enabled && !enabled) s.StopMusic();
+}
+
+#endif
 
 }  // namespace launcher

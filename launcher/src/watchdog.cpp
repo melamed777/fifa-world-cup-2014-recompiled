@@ -1,7 +1,9 @@
 #include "watchdog.h"
 
+#ifdef _WIN32
 #include <windows.h>
 #include <dbghelp.h>
+#endif
 
 #include <atomic>
 #include <chrono>
@@ -14,6 +16,7 @@
 
 namespace launcher {
 
+#ifdef _WIN32
 namespace {
 
 std::atomic<int64_t> g_last_tick_ms{0};
@@ -125,5 +128,10 @@ void WatchdogPause() { g_last_tick_ms.store(INT64_MAX / 2); }
 void WatchdogTick() {
   g_last_tick_ms.store(NowMs());
 }
+#else
+void StartWatchdog(void*) {}
+void WatchdogPause() {}
+void WatchdogTick() {}
+#endif
 
 }  // namespace launcher

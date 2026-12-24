@@ -7,6 +7,14 @@
 #include <mutex>
 #include <string>
 
+#ifdef _WIN32
+#include <string.h>
+#define launcher_strnicmp _strnicmp
+#else
+#include <strings.h>
+#define launcher_strnicmp strncasecmp
+#endif
+
 namespace launcher {
 
 namespace {
@@ -18,7 +26,7 @@ void HideUserFolder(std::string& text) {
   for (size_t i = 0; i + 7 <= text.size(); ++i) {
     char separator = text[i];
     if ((separator != '\\' && separator != '/') || text[i + 6] != separator ||
-        _strnicmp(text.c_str() + i + 1, "users", 5) != 0) {
+        launcher_strnicmp(text.c_str() + i + 1, "users", 5) != 0) {
       continue;
     }
     size_t end = text.find_first_of("\\/'\"", i + 7);
@@ -30,7 +38,11 @@ void HideUserFolder(std::string& text) {
 }  // namespace
 
 void OpenLog(const std::filesystem::path& path) {
+#ifdef _WIN32
   g_log = _wfopen(path.c_str(), L"w");
+#else
+  g_log = std::fopen(path.c_str(), "w");
+#endif
 }
 
 void Log(const char* format, ...) {

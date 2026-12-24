@@ -28,6 +28,9 @@ class Controllers {
 
   ~Controllers();
   void Start();
+  // Polls the controllers once. On Windows this runs on the controller thread;
+  // on Linux the main loop calls it each frame (SDL shares the event queue).
+  void Poll();
   uint32_t Buttons() const { return buttons_.load(std::memory_order_relaxed); }
   // The last connected controller is a PlayStation one (for the hints).
   bool PlayStation() const { return playstation_.load(std::memory_order_relaxed); }

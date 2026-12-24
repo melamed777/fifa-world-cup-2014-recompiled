@@ -10,6 +10,8 @@
 #include <imgui.h>
 
 #include "about.h"
+#include "platform.h"
+#include "virtual_keys.h"
 #include "game_files.h"
 #include "i18n.h"
 
@@ -105,7 +107,7 @@ std::vector<uint8_t> LoadMenuBackground(const GameFiles& files, const char* path
 // The backdrop: the left half of the online poster background and the right
 // half of the online one (the same artwork, with a footballer added on the
 // left), blended over 240 pixels in the middle so there's no seam.
-Texture BuildBackdrop(ID3D11Device* device, const GameFiles& files) {
+Texture BuildBackdrop(TextureDevice* device, const GameFiles& files) {
   std::vector<uint8_t> left = LoadMenuBackground(files, kBackdropLeft);
   std::vector<uint8_t> right = LoadMenuBackground(files, kBackdropRight);
   if (left.empty() || right.empty()) return {};
@@ -126,7 +128,7 @@ Texture BuildBackdrop(ID3D11Device* device, const GameFiles& files) {
 
 // ------------------------------------------------------------------ setup
 
-bool Ui::Load(ID3D11Device* device, const GameFiles& files, const std::filesystem::path& data_folder,
+bool Ui::Load(TextureDevice* device, const GameFiles& files, const std::filesystem::path& data_folder,
               const std::filesystem::path& user_folder) {
   backdrop_ = BuildBackdrop(device, files);
   for (size_t i = 1; i < covers_.size(); ++i) {
@@ -162,7 +164,8 @@ bool Ui::Load(ID3D11Device* device, const GameFiles& files, const std::filesyste
     std::vector<uint8_t>& bytes = font_data_.back();
     ImFont* font = io.Fonts->AddFontFromMemoryTTF(bytes.data(), int(bytes.size()), 32.0f, &config);
     // Futura has only Latin letters: arrows and other symbols (a "→" in the
-    // release notes) come from Windows' Segoe UI fonts instead of showing "?".
+    // release notes) come from a system symbol font instead of showing "?".
+#ifdef _WIN32
     const char* windir = std::getenv("WINDIR");
     std::filesystem::path fonts = std::filesystem::path(windir ? windir : "C:\\Windows") / "Fonts";
     for (const char* fallback : {"segoeui.ttf", "seguisym.ttf"}) {
@@ -174,6 +177,21 @@ bool Ui::Load(ID3D11Device* device, const GameFiles& files, const std::filesyste
       std::u8string path = (fonts / fallback).u8string();
       io.Fonts->AddFontFromFileTTF(reinterpret_cast<const char*>(path.c_str()), 32.0f, &merge);
     }
+#else
+    if (font) {
+      for (const char* fallback : {"DejaVuSans.ttf", "NotoSansSymbols2-Regular.ttf",
+                                   "NotoSansSymbols-Regular.ttf", "LiberationSans-Regular.ttf"}) {
+        std::filesystem::path path = platform::FindSystemFont({fallback});
+        if (path.empty()) continue;
+        ImFontConfig merge;
+        merge.MergeMode = true;
+        merge.DstFont = font;
+        std::u8string utf8 = path.u8string();
+        io.Fonts->AddFontFromFileTTF(reinterpret_cast<const char*>(utf8.c_str()), 32.0f, &merge);
+        break;
+      }
+    }
+#endif
     return font;
   };
   bold_ = add_font("data/ui/fonts/futurastd-bold.ttf");
