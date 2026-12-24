@@ -31,8 +31,10 @@ The only official download is this page's [Releases](https://github.com/HossEz/f
 ## Playing
 
 The installer and portable zip are Windows releases. For Linux / Steam Deck,
-build the native Vulkan app from source with your own game copy; see
-[Building from source](#building-from-source) and [`BUILDING.md`](BUILDING.md#linux--steam-deck).
+build the native Vulkan app and its launcher from source with your own game
+copy; see [Building from source](#building-from-source) and
+[`BUILDING.md`](BUILDING.md#linux--steam-deck). The Linux launcher has the same
+setup screen, Home, Settings, Controls and About screens as the Windows one.
 
 1. Download `fifa-world-cup-2014-recompiled-<version>-setup.exe` from the
    [Releases page](https://github.com/HossEz/fifa-world-cup-2014-recompiled/releases)
@@ -104,16 +106,17 @@ Building needs your own copy of the game too, because the code generator reads i
 `default.xex`.
 
 The steps (SDK, game, launcher, a release) are in [`BUILDING.md`](BUILDING.md).
-For Linux / Steam Deck, `linux/build-sdk.sh`, `linux/build-game.sh` and
-`linux/package.sh` automate the SDK, game and portable-folder steps.
+For Linux / Steam Deck, `linux/build-sdk.sh`, `linux/build-game.sh`,
+`linux/build-launcher.sh` and `linux/package.sh` automate the SDK, game,
+launcher and portable-folder steps.
 
 ## Repository
 
 | Folder | What it is |
 |---|---|
 | [`pc/`](pc/) | The game app (`src/`) for Windows and Linux, and the game fixes (`fixes/`, for start-up races, GPU readback hooks and frame pacing). |
-| [`launcher/`](launcher/) | The Windows launcher, which finds and checks the game and has the menu, settings and updates (native, Direct3D 11 + Dear ImGui). |
-| [`linux/`](linux/) | Linux / Steam Deck helpers: SDK build, game build, packaging and the CI smoke test. |
+| [`launcher/`](launcher/) | The launcher, which finds and checks the game and has the menu, settings and updates (Win32 + Direct3D 11 on Windows; SDL3 + OpenGL3 on Linux; the same Dear ImGui screens). |
+| [`linux/`](linux/) | Linux / Steam Deck helpers: SDK build, game build, launcher build, packaging and the CI smoke tests. |
 | [`installer/`](installer/) | Packaging of the release folder, the portable zip, the installer and the checksums ([how a release is made](installer/README.md)). |
 | [`patches/rexglue-sdk/`](patches/rexglue-sdk/) | Changes to the ReXGlue SDK, applied on top of a fixed SDK commit. |
 | [`tools/`](tools/) | Analysis helpers used while porting, and the licence collector. |
