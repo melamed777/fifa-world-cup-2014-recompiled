@@ -23,8 +23,14 @@ const std::vector<Topic>& AboutTopics() {
   if (!topics.empty()) return topics;
   topics = {
       {T("This project"),
-       {T("2014 FIFA World Cup Brazil, the Xbox 360 game, running natively on Windows. An "
+       {
+#ifdef _WIN32
+        T("2014 FIFA World Cup Brazil, the Xbox 360 game, running natively on Windows. An "
           "unofficial fan project, ported by hosse."),
+#else
+        T("2014 FIFA World Cup Brazil, the Xbox 360 game, running natively on Linux / SteamOS. "
+          "An unofficial fan project, ported by hosse."),
+#endif
         T("The original, with its source and downloads, is on GitHub:"),
         "github.com/HossEz/fifa-world-cup-2014-recompiled",
         T("It is a static recompilation, not an emulator. The game's PowerPC code was translated "
@@ -33,13 +39,25 @@ const std::vector<Topic>& AboutTopics() {
       {T("How it works"),
        {T("The recompiled code runs on a runtime that stands in for the console, with the Xbox "
           "kernel's functions, its file system and its threads."),
-        T("Every frame, the Xenos GPU's commands are translated to Direct3D 12, its EDRAM render "
-          "targets included. The game's XMA audio is decoded with FFmpeg. A few fixes on top let "
-          "menus and cutscenes run at 60 FPS and keep the stadium lighting right without slowing "
-          "the GPU down.")}},
+#ifdef _WIN32
+        T("Every frame, the Xenos GPU's commands are translated to Direct3D 12, its EDRAM "
+          "render targets included. The game's XMA audio is decoded with FFmpeg. A few fixes on "
+          "top let menus and cutscenes run at 60 FPS and keep the stadium lighting right "
+          "without slowing the GPU down.")}},
+#else
+        T("Every frame, the Xenos GPU's commands are translated to Vulkan, its EDRAM render "
+          "targets included. The game's XMA audio is decoded with FFmpeg. A few fixes on top "
+          "let menus and cutscenes run at 60 FPS and keep the stadium lighting right without "
+          "slowing the GPU down.")}},
+#endif
       {T("What it needs"),
+#ifdef _WIN32
        {T("Windows 10 or 11, 64-bit, a graphics card with Direct3D 12 and up-to-date drivers, "
           "and a processor with SSE4.2."),
+#else
+       {T("SteamOS 3 (Steam Deck) or a 64-bit Linux distribution with Vulkan, and a processor "
+          "with SSE4.2."),
+#endif
         T("A controller is recommended. The keyboard works too, and its keys can be changed on "
           "the Controls page."),
         T("Your own copy of the game. Everything of the game's, including the art and music in "

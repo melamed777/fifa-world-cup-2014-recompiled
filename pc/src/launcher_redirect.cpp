@@ -9,7 +9,6 @@
 #include <shellapi.h>
 #else
 #include <cstdlib>
-#include <sys/wait.h>
 #include <unistd.h>
 #endif
 
@@ -54,10 +53,6 @@ void OpenLauncherIfNoGame(const std::filesystem::path& game_data_root) {
     std::string path = launcher.string();
     execl(path.c_str(), path.c_str(), static_cast<char*>(nullptr));
     _exit(127);
-  }
-  if (pid > 0) {
-    int status = 0;
-    waitpid(pid, &status, 0);
   }
   std::exit(0);
 #endif

@@ -26,4 +26,13 @@ HOME="$WORK/home" XDG_DATA_HOME="$WORK/data" \
   "$LAUNCHER" --game-folder "$WORK/game" --screenshot "$WORK/setup.png"
 
 test -s "$WORK/setup.png"
+python3 - "$WORK/setup.png" <<'PY'
+import struct
+import sys
+data = open(sys.argv[1], "rb").read()
+assert data[:8] == b"\x89PNG\r\n\x1a\n", "not a PNG"
+width, height = struct.unpack(">II", data[16:24])
+assert (width, height) == (1100, 700), (width, height)
+assert len(data) > 10000, len(data)
+PY
 echo "Linux launcher render smoke test OK"

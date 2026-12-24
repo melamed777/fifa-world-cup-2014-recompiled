@@ -269,6 +269,12 @@ const Entry kEntries[] = {
     {"The original, with its source and downloads, is on GitHub:",
      "El original, con su código fuente y descargas, está en GitHub:",
      "O original, com o código-fonte e os downloads, está no GitHub:"},
+    {"2014 FIFA World Cup Brazil, the Xbox 360 game, running natively on Linux / SteamOS. An "
+     "unofficial fan project, ported by hosse.",
+     "2014 FIFA World Cup Brazil, el juego de Xbox 360, funcionando de forma nativa en Linux / "
+     "SteamOS. Un proyecto no oficial hecho por fans, portado por hosse.",
+     "2014 FIFA World Cup Brazil, o jogo de Xbox 360, rodando nativamente no Linux / SteamOS. Um "
+     "projeto não oficial feito por fãs, portado por hosse."},
     {"It is a static recompilation, not an emulator. The game's PowerPC code was translated into "
      "C++ and compiled for your PC, so it runs the game's own logic directly instead of "
      "interpreting Xbox instructions.",
@@ -298,12 +304,29 @@ const Entry kEntries[] = {
      "correções extras fazem os menus e as cenas rodarem a 60 FPS e mantêm a iluminação do "
      "estádio correta sem deixar a GPU mais lenta."},
     {"What it needs", "Requisitos", "Requisitos"},
+    {"Every frame, the Xenos GPU's commands are translated to Vulkan, its EDRAM render targets "
+     "included. The game's XMA audio is decoded with FFmpeg. A few fixes on top let menus and "
+     "cutscenes run at 60 FPS and keep the stadium lighting right without slowing the GPU down.",
+     "En cada fotograma, los comandos de la GPU Xenos se traducen a Vulkan, incluidos sus render "
+     "targets de EDRAM. El audio XMA del juego se decodifica con FFmpeg. Algunas correcciones "
+     "adicionales permiten que los menús y las escenas corran a 60 FPS y mantienen bien la "
+     "iluminación del estadio sin hacer más lenta la GPU.",
+     "A cada quadro, os comandos da GPU Xenos são traduzidos para Vulkan, incluindo os render "
+     "targets da EDRAM. O áudio XMA do jogo é decodificado com o FFmpeg. Algumas correções extras "
+     "fazem os menus e as cenas rodarem a 60 FPS e mantêm a iluminação do estádio correta sem "
+     "deixar a GPU mais lenta."},
     {"Windows 10 or 11, 64-bit, a graphics card with Direct3D 12 and up-to-date drivers, and a "
      "processor with SSE4.2.",
      "Windows 10 u 11 de 64 bits, una tarjeta gráfica con Direct3D 12 y drivers actualizados, y "
      "un procesador con SSE4.2.",
      "Windows 10 ou 11 de 64 bits, uma placa de vídeo com Direct3D 12 e drivers atualizados, e "
      "um processador com SSE4.2."},
+    {"SteamOS 3 (Steam Deck) or a 64-bit Linux distribution with Vulkan, and a processor with "
+     "SSE4.2.",
+     "SteamOS 3 (Steam Deck) o una distribución de Linux de 64 bits con Vulkan, y un procesador "
+     "con SSE4.2.",
+     "SteamOS 3 (Steam Deck) ou uma distribuição Linux de 64 bits com Vulkan, e um processador "
+     "com SSE4.2."},
     {"A controller is recommended. The keyboard works too, and its keys can be changed on the "
      "Controls page.",
      "Se recomienda un control. El teclado también funciona y sus teclas se pueden cambiar en la "
