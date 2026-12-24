@@ -40,7 +40,10 @@ RelWithDebInfo (`librexruntimerd.so`, `librexgpu-xenosrd.so`) into the same
 prefix, along with the Release code generator `bin/rexglue`. The patches that
 only optimize the D3D12 backend (GPU-side copies, waitable swap chain, present
 stall recovery, etc.) are compiled out on Linux; the Vulkan backend uses the
-shared `readback_resolve = "full"` mode for resolve readback.
+shared `readback_resolve = "full"` mode for resolve readback. Patch 0047 is a
+Linux-specific performance fix (PROCMAP_QUERY instead of parsing
+`/proc/self/maps` in the write-watch fault handler, which otherwise holds the
+global lock long enough to hurt frame rate on a Steam Deck).
 
 The GPU plugin and runtime DLLs are only copied next to the game when the exe
 relinks, so after an SDK-only rebuild copy `rexgpu-xenos*.dll` and
@@ -80,6 +83,7 @@ some of the SDK's start-up code is linked into the exe itself.
 | 0029 8888 resolves read straight from the render target (`direct_resolve_32bpp`) | less GPU work in kit select, the pre-match and replays, mostly at 1440p and 4K |
 | 0030 every resolve target texture created ready for 0027 | 0027 also in kit select and the pre-match |
 | 0031 the scene's 2x MSAA tiles resolved straight from the render target (`direct_resolve_32bpp`) | less GPU work for the 3D scene, mostly at 1440p and 4K |
+| 0047 Linux write-watch fault speedup (`procmap_query`) | Steam Deck / Linux performance: resolve write-watch faults without parsing `/proc/self/maps` under the global lock |
 
 ## 0001-gpu-resident-resolve-data
 
@@ -763,3 +767,22 @@ FAILED line for misses it expects. With PlayStation buttons the game reads loose
 files before its archives (pc/src/game_files.cpp), so it looks on disk for every
 file it loads: about 90% of a session's log was those misses. The game's filter
 is true only for files its archives have; other misses are still logged.
+
+## 0047-linux-write-watch-fault-speedup
+
+On Linux, every write-watch page fault (GPU-shared memory invalidated by a CPU
+write) calls `QueryProtect`, which finds the mapping in `/proc/self/maps` by
+parsing the whole file. With the guest arena fragmented into many mappings by
+the write watches, that costs hundreds of microseconds per fault, and it runs
+under the global critical region, so guest threads queue behind it: reported as
+~30 FPS on a Steam Deck in ReXGlue issue #523 (Geometry Wars), fixed there to
+60-90 FPS.
+
+This patch uses the Linux 6.11+ `PROCMAP_QUERY` ioctl (through a `/proc/self/maps`
+descriptor) to ask the kernel for the mapping containing an address, with the
+old text parse as fallback for older kernels. On kernels without it,
+`IsQueryProtectCheap()` makes the MMIO fault handler skip the host-protection
+recheck and detect an already-cleared watch from the heap page table instead
+(`PhysicalHeap::IsStaleWriteFault`). `procmap_query = false` disables the ioctl.
+SteamOS 3's newer kernels support it; the PROCMAP_QUERY path is compiled only
+for Linux (Windows and macOS report the protection query as cheap).
