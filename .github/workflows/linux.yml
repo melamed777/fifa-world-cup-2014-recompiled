@@ -2,7 +2,7 @@ name: Linux build (smoke)
 
 on:
   push:
-    branches: [linux-steam-deck]
+    branches: [main, linux-steam-deck]
   pull_request:
   workflow_dispatch:
 
